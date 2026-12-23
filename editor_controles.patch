@@ -21,7 +21,7 @@ index dc3a546..17d255c 100644
 -    implementation 'com.hold1:keyboardheightprovider:0.0.9'
  }
 diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java
-index b9b0dac..dd6f05d 100644
+index b9b0dac..9ea03c0 100644
 --- a/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java
 +++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java
 @@ -32,19 +32,21 @@ import android.view.Display;
@@ -48,7 +48,15 @@ index b9b0dac..dd6f05d 100644
  
  import java.io.File;
  import java.io.OutputStream;
-@@ -96,6 +98,9 @@ public class MainActivity extends AppCompatActivity {
+@@ -87,6 +89,7 @@ public class MainActivity extends AppCompatActivity {
+     private volatile GameState gameState = GameState.LOADING;
+     private volatile int bombs;
+     private boolean useGyroscope;
++    private boolean fireMovesCamera;
+     private String showTouchController;
+     private float gyroSensibility;
+     private float aimViewSensibility;
+@@ -96,6 +99,9 @@ public class MainActivity extends AppCompatActivity {
      private String din_uiScale;
      public float uiScale;
  
@@ -58,7 +66,27 @@ index b9b0dac..dd6f05d 100644
      private InputProcessor processor = new InputProcessor();
      private InputMethodManager inputMethodManager;
  
-@@ -181,6 +186,31 @@ public class MainActivity extends AppCompatActivity {
+@@ -162,11 +168,18 @@ public class MainActivity extends AppCompatActivity {
+         });
+ 
+         findViewById(R.id.input_use).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_BUTTON_R2));
++        // opens NETRICSA, where the messages are read
++        findViewById(R.id.input_computer).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_BACK));
+         findViewById(R.id.input_crunch).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_BUTTON_B));
+         findViewById(R.id.input_jump).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_BUTTON_A));
+         findViewById(R.id.buttonPrev).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_DPAD_LEFT));
+         findViewById(R.id.buttonNext).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_DPAD_RIGHT));
+-        findViewById(R.id.input_fire).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_BUTTON_R1));
++        findViewById(R.id.input_fire).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_BUTTON_R1) {
++            @Override
++            boolean movesCamera() {
++                return fireMovesCamera;
++            }
++        });
+         findViewById(R.id.input_SeriousBomb).setOnTouchListener(new MyBtnListener(KeyEvent.KEYCODE_BUTTON_Y));
+         findViewById(R.id.bgTrackerView).setOnTouchListener(new MyBtnListener());
+ 
+@@ -181,6 +194,32 @@ public class MainActivity extends AppCompatActivity {
              }
          });
  
@@ -66,6 +94,7 @@ index b9b0dac..dd6f05d 100644
 +                joystick,
 +                findViewById(R.id.input_fire),
 +                findViewById(R.id.input_use),
++                findViewById(R.id.input_computer),
 +                findViewById(R.id.input_jump),
 +                findViewById(R.id.input_crunch),
 +                findViewById(R.id.buttonPrev),
@@ -90,15 +119,31 @@ index b9b0dac..dd6f05d 100644
          InputManager systemService = (InputManager) getSystemService(Context.INPUT_SERVICE);
          systemService.registerInputDeviceListener(new InputManager.InputDeviceListener() {
              @Override
-@@ -290,7 +320,14 @@ public class MainActivity extends AppCompatActivity {
+@@ -277,6 +316,7 @@ public class MainActivity extends AppCompatActivity {
+         findViewById(R.id.input_jump).setVisibility(keyboardVisibility);
+         findViewById(R.id.input_fire).setVisibility(keyboardVisibility);
+         findViewById(R.id.input_use).setVisibility(keyboardVisibility);
++        findViewById(R.id.input_computer).setVisibility(keyboardVisibility);
+         findViewById(R.id.buttonPrev).setVisibility(keyboardVisibility);
+         findViewById(R.id.buttonNext).setVisibility(keyboardVisibility);
+         findViewById(R.id.bgTrackerView).setVisibility(keyboardVisibility);
+@@ -290,7 +330,22 @@ public class MainActivity extends AppCompatActivity {
          getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
          getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
  
 -        if (gameState == GameState.MENU || gameState == GameState.CONSOLE) {
-+        // while editing, show every control, even those hidden in the current screen
-+        if (controlsEditor != null) {
-+            for (View control : controlsLayout.getControls()) {
++        // while editing, show every control: the ones hidden by the user look faded
++        for (View control : controlsLayout.getControls()) {
++            boolean hidden = controlsLayout.isHidden(control);
++            if (controlsEditor != null) {
 +                control.setVisibility(View.VISIBLE);
++                control.setAlpha(hidden ? 0.25f : 1);
++            } else {
++                control.setAlpha(1);
++                // INVISIBLE and not GONE, so the buttons anchored to it don't move
++                if (hidden && control.getVisibility() == View.VISIBLE) {
++                    control.setVisibility(View.INVISIBLE);
++                }
 +            }
 +        }
 +
@@ -106,7 +151,7 @@ index b9b0dac..dd6f05d 100644
              getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN);
          } else {
              getWindow().getDecorView().setSystemUiVisibility(
-@@ -302,7 +339,7 @@ public class MainActivity extends AppCompatActivity {
+@@ -302,7 +357,7 @@ public class MainActivity extends AppCompatActivity {
                              View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
          }
  
@@ -115,7 +160,18 @@ index b9b0dac..dd6f05d 100644
              if (glSurfaceView.requestFocus()) {
                  inputMethodManager.showSoftInput(glSurfaceView, 0);
              }
-@@ -394,6 +431,26 @@ public class MainActivity extends AppCompatActivity {
+@@ -346,6 +401,10 @@ public class MainActivity extends AppCompatActivity {
+     public void onConsoleVisibilityChange(StateChangeEvent event) {
+         gameState = event.state;
+         bombs = event.bombs;
++        if (gameState != GameState.NORMAL && isGameStarted) {
++            // the message button disappears while being pressed: release it
++            nDispatchKeyEvent(KeyEvent.KEYCODE_BACK, 0);
++        }
+         updateSoftKeyboardVisible();
+     }
+ 
+@@ -394,6 +453,31 @@ public class MainActivity extends AppCompatActivity {
          glSurfaceView.syncOptions();
          syncOptions();
          keyboardHeightProvider.onResume();
@@ -135,6 +191,11 @@ index b9b0dac..dd6f05d 100644
 +                controlsEditor = null;
 +                updateSoftKeyboardVisible();
 +            }
++        }, new Runnable() {
++            @Override
++            public void run() {
++                updateSoftKeyboardVisible();
++            }
 +        });
 +        addContentView(controlsEditor, new ViewGroup.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -142,7 +203,7 @@ index b9b0dac..dd6f05d 100644
      }
  
      @Override
-@@ -471,7 +528,7 @@ public class MainActivity extends AppCompatActivity {
+@@ -471,7 +555,7 @@ public class MainActivity extends AppCompatActivity {
          }
      }
  
@@ -151,7 +212,7 @@ index b9b0dac..dd6f05d 100644
      private static String getLibDir(Context context) {
          return context.getApplicationInfo().dataDir + "/lib";
      }
-@@ -487,6 +544,13 @@ public class MainActivity extends AppCompatActivity {
+@@ -487,6 +571,13 @@ public class MainActivity extends AppCompatActivity {
          if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
              return false;
          }
@@ -165,6 +226,41 @@ index b9b0dac..dd6f05d 100644
          if (gameState == GameState.MENU || gameState == GameState.CONSOLE) {
              executeShell("input_iIsShiftPressed = " + (event.isShiftPressed() ? 1 : 0));
              if (event.getAction() == KeyEvent.ACTION_DOWN) {
+@@ -668,6 +759,7 @@ public class MainActivity extends AppCompatActivity {
+         aimViewSensibility = preferences.getInt("aimView_sensibility", 100) / 100.f;
+         ctrlAimSensibility = preferences.getInt("ctrl_aimSensibility", 100) / 100.f;
+         deadZone = preferences.getInt("ctrl_deadZone", 20) / 100.f;
++        fireMovesCamera = preferences.getBoolean("fire_moves_camera", false);
+         din_uiScale = preferences.getString("din_uiScale", "On");
+         DinamicUI();
+         executeShell("hud_iStats=" + (preferences.getBoolean("hud_iStats", false) ? 2 : 0) + ";");
+@@ -689,6 +781,10 @@ public class MainActivity extends AppCompatActivity {
+             this.btnToBind = btnToBind;
+         }
+ 
++        boolean movesCamera() {
++            return true;
++        }
++
+         @Override
+         public boolean onTouch(View v, MotionEvent event) {
+             if (event.getAction() == MotionEvent.ACTION_DOWN) {
+@@ -698,13 +794,13 @@ public class MainActivity extends AppCompatActivity {
+                 if (this.btnToBind != 0) {
+                     nDispatchKeyEvent(btnToBind, 1);
+                 }
+-            } else if (event.getAction() == MotionEvent.ACTION_UP) {
++            } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                 if (this.btnToBind != 0) {
+                     nDispatchKeyEvent(btnToBind, 0);
+                 }
+             } else if (event.getAction() == MotionEvent.ACTION_POINTER_UP) {
+                 isTracking = false;
+-            } else if (event.getAction() == MotionEvent.ACTION_MOVE && isTracking) {
++            } else if (event.getAction() == MotionEvent.ACTION_MOVE && isTracking && movesCamera()) {
+                 float rawX = event.getRawX();
+                 float rawY = event.getRawY();
+                 shiftAxisValue(AXIS_LOOK_LR, -Utils.convertPixelsToDp(rawX - lastX, MainActivity.this) * MULT_VIEW_TRACKER * aimViewSensibility);
 diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/SettingsActivity.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/SettingsActivity.java
 index 6c7421a..a0e96f4 100644
 --- a/app/src/main/java/com/github/aarcangeli/serioussamandroid/SettingsActivity.java
@@ -196,16 +292,20 @@ index 6c7421a..a0e96f4 100644
  
 diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/ControlsLayout.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/ControlsLayout.java
 new file mode 100644
-index 0000000..c8ba916
+index 0000000..7176d86
 --- /dev/null
 +++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/ControlsLayout.java
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,109 @@
 +package com.github.aarcangeli.serioussamandroid.input;
 +
 +import android.content.Context;
 +import android.content.SharedPreferences;
 +import android.view.View;
 +
++import java.util.HashSet;
++import java.util.Set;
++
++import com.github.aarcangeli.serioussamandroid.R;
 +import com.github.aarcangeli.serioussamandroid.Utils;
 +
 +/**
@@ -221,6 +321,7 @@ index 0000000..c8ba916
 +    private final SharedPreferences storage;
 +    private final View[] controls;
 +    private final String[] names;
++    private final Set<View> hidden = new HashSet<>();
 +
 +    public ControlsLayout(Context context, View[] controls) {
 +        this.context = context;
@@ -237,11 +338,27 @@ index 0000000..c8ba916
 +        return controls;
 +    }
 +
++    public boolean isHidden(View control) {
++        return hidden.contains(control);
++    }
++
++    /** The gear button can't be hidden: it is the way back to the menu and the editor */
++    public boolean canHide(View control) {
++        return control.getId() != R.id.settingsBtn;
++    }
++
++    public void toggleHidden(View control) {
++        if (!canHide(control)) return;
++        if (!hidden.remove(control)) hidden.add(control);
++    }
++
 +    public void load() {
++        hidden.clear();
 +        for (int i = 0; i < controls.length; i++) {
 +            controls[i].setTranslationX(Utils.convertDpToPixel(storage.getFloat(names[i] + ".x", 0), context));
 +            controls[i].setTranslationY(Utils.convertDpToPixel(storage.getFloat(names[i] + ".y", 0), context));
 +            setScale(controls[i], storage.getFloat(names[i] + ".scale", 1));
++            if (storage.getBoolean(names[i] + ".hidden", false)) hidden.add(controls[i]);
 +        }
 +    }
 +
@@ -251,6 +368,7 @@ index 0000000..c8ba916
 +            editor.putFloat(names[i] + ".x", Utils.convertPixelsToDp(controls[i].getTranslationX(), context));
 +            editor.putFloat(names[i] + ".y", Utils.convertPixelsToDp(controls[i].getTranslationY(), context));
 +            editor.putFloat(names[i] + ".scale", controls[i].getScaleX());
++            editor.putBoolean(names[i] + ".hidden", isHidden(controls[i]));
 +        }
 +        editor.apply();
 +    }
@@ -272,6 +390,7 @@ index 0000000..c8ba916
 +        control.setTranslationX(0);
 +        control.setTranslationY(0);
 +        setScale(control, 1);
++        hidden.remove(control);
 +    }
 +
 +    public void resetAll() {
@@ -390,10 +509,10 @@ index 27cc12c..8ff8bc0 100644
          c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
 diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ControlsEditorView.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ControlsEditorView.java
 new file mode 100644
-index 0000000..d062ba4
+index 0000000..d342273
 --- /dev/null
 +++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ControlsEditorView.java
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,228 @@
 +package com.github.aarcangeli.serioussamandroid.views;
 +
 +import android.annotation.SuppressLint;
@@ -421,6 +540,8 @@ index 0000000..d062ba4
 +public class ControlsEditorView extends FrameLayout {
 +    private final ControlsLayout layout;
 +    private final Runnable onClose;
++    private final Runnable onHiddenChanged;
++    private Button hideButton;
 +    private final TextView label;
 +    private final Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
 +
@@ -428,10 +549,11 @@ index 0000000..d062ba4
 +    private boolean dragging;
 +    private float lastX, lastY;
 +
-+    public ControlsEditorView(Context context, ControlsLayout layout, Runnable onClose) {
++    public ControlsEditorView(Context context, ControlsLayout layout, Runnable onClose, Runnable onHiddenChanged) {
 +        super(context);
 +        this.layout = layout;
 +        this.onClose = onClose;
++        this.onHiddenChanged = onHiddenChanged;
 +        setWillNotDraw(false);
 +        setBackgroundColor(0x66000000);
 +        setClickable(true);
@@ -464,10 +586,20 @@ index 0000000..d062ba4
 +                resize(ControlsLayout.SCALE_STEP);
 +            }
 +        });
++        hideButton = addButton(sizeRow, R.string.editor_hide, new Runnable() {
++            public void run() {
++                if (selected != null) {
++                    ControlsEditorView.this.layout.toggleHidden(selected);
++                    ControlsEditorView.this.onHiddenChanged.run();
++                    refresh();
++                }
++            }
++        });
 +        addButton(sizeRow, R.string.editor_reset_one, new Runnable() {
 +            public void run() {
 +                if (selected != null) {
 +                    ControlsEditorView.this.layout.reset(selected);
++                    ControlsEditorView.this.onHiddenChanged.run();
 +                    refresh();
 +                }
 +            }
@@ -479,6 +611,7 @@ index 0000000..d062ba4
 +        addButton(saveRow, R.string.editor_reset_all, new Runnable() {
 +            public void run() {
 +                ControlsEditorView.this.layout.resetAll();
++                ControlsEditorView.this.onHiddenChanged.run();
 +                refresh();
 +            }
 +        });
@@ -506,7 +639,7 @@ index 0000000..d062ba4
 +        onClose.run();
 +    }
 +
-+    private void addButton(LinearLayout row, int text, final Runnable action) {
++    private Button addButton(LinearLayout row, int text, final Runnable action) {
 +        Button button = new Button(getContext());
 +        button.setText(text);
 +        button.setOnClickListener(new OnClickListener() {
@@ -516,6 +649,7 @@ index 0000000..d062ba4
 +            }
 +        });
 +        row.addView(button);
++        return button;
 +    }
 +
 +    private void resize(float delta) {
@@ -532,6 +666,9 @@ index 0000000..d062ba4
 +            int percent = Math.round(layout.getScale(selected) * 100);
 +            label.setText(getContext().getString(R.string.editor_size, percent));
 +        }
++        boolean hidden = selected != null && layout.isHidden(selected);
++        hideButton.setText(hidden ? R.string.editor_show : R.string.editor_hide);
++        hideButton.setEnabled(selected == null || layout.canHide(selected));
 +        invalidate();
 +    }
 +
@@ -604,8 +741,207 @@ index 0000000..d062ba4
 +        }
 +    }
 +}
+diff --git a/app/src/main/res/drawable-hdpi/ic_message.png b/app/src/main/res/drawable-hdpi/ic_message.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..16a43f092bd7e0de7264d3c2b36a2a342524b6e6
+GIT binary patch
+literal 1155
+zcmV-}1bq96P)<h;3K|Lk000e1NJLTq002k;002k`1^@s6RqeA!000C^Nkl<ZcwX(A
+zO{i5>7>1v$EU_Ph2qmPXK~0*JSUQOmqfvvPK{RQml0wl;f(Al^22Fyd21OE%oHz-h
+zfd~c}6%m98MT0a8v?A?S-phJru|0e3b@x8^oPBQJ1BbiMz5DLH*86?myMFeDAP9mW
+z2!bF8f*=TjRmBaJy{SEK(fDuC8az5`GDGLw303DV8kc~7N{zm$@J9)w6qGopfeq<<
+zji_Ts{Zc=60iOdmwh2`d$ml|M1GkU8*FEU$f9DB_zf$&C`9;V5=rrkCfs{oqt*#RL
+zch2gqsl0zzKbEK!s1_NX>Uo|hK(!)uGA)7Js1v~JDcf{y304)U0jNwY$Zx;_;02hj
+zP?K=S?gD;E9wZ^uAboT!0sLLZ`rZ3;%%VfUpQ&ALYqOnhyMAs>9q*O(C4q9G{%(k-
+z8=nClO*g+Km9iQ!?T@Z4?gc)X5X5Ex^Wd(SKoUovSAj26qw-PC$4d7XQwJpW)O;b8
+zt)u=V@Li!D%Kn#ti<y89@QP%RqoRx70US#=Rwntzc~-rZ`B1M^ZXltZ-TPBXDI0uG
+zwZTF940sS&4_ukGKu={2SM57}^M?BPV_<VSf5^b#|GgD>cY+rxcn+Yv(39Kyfj?#~
+z(9RUen^VW11%4`|`uD&SnMlhW-7L-nz^8?*RZw1Tl(sx-E&_Qj<;Fh*OKGiaQkpkQ
+zPQTlmWnPUh<^J_FaG?-{AJh6u=-MvnxeDY)Sfty44^k)cl=n11;vI%-BT%X2a?g6L
+zql`}i_chAc0T_iqj+%L;r9(E*Q^1yjFIhMZ1Ru5tZr^(wu9bQ&>gWV&4#B&DbA^&P
+z4?L4i*6d3b=MmuR3IA{N*Q9VyVJb07fs8w;Eb%0+Z7Ogu^Cf4%^T4kKalZu~?=byQ
+z3uFTqYk_w<hGqGd{7byi;Wx*DdkW=gMlX<k$)&RoxZKE!d}62Fy^k`#nKbcyb3(SY
+zu@C|^ed#gaY{6IZS+S=J`l)hzuHZM57%WiDJY*WEgBs@LOB%i89m*7MiRkb09<RK0
+zY@u|{H^2_yXtswnla0Aq31no_>byoTEmh<-`mPd`fS%mBv?R_EU_0<t62~Lh+-ckH
+z@LESp4bf)-Dj^)4=4h4g3``o`mc!r@E3uLSnS8$UMK*H%&@w+-E`tRcva+5AE;&7S
+z+XhQ(t#!$tel9()nicaFNZ5O{U!%Px)A}%PmW)9lAyf9M-G*I!Bs?p|B9QP@U{nkd
+z$Pt$jc0Qq;6E^APZq8jdiu6G%X>Z_<6;CGRZ@n0jL7UR!mQk2#3(6pgw6X64%sv7+
+zZQn~bUj$TQeun1PdaCFnkkJ;#s%MBmV>RYBdKq=CK;HXZG*NQ$wpaI~Rv^`H{*KV1
+zQ~Rz{RoZEkdUyriB^m?TXZk$_zdEaej9TN$Ul>?Tcw;UIf*=TjAP9mW2!i1M!c|o<
+V=9aHXj`08h002ovPDHLkV1i;F9Torp
+
+literal 0
+HcmV?d00001
+
+diff --git a/app/src/main/res/drawable-mdpi/ic_message.png b/app/src/main/res/drawable-mdpi/ic_message.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6a31365d05d7b10aa1f980b41494d67227b022a
+GIT binary patch
+literal 839
+zcmV-N1GxN&P)<h;3K|Lk000e1NJLTq001xm001xu1^@s6R|5Hm0009HNkl<ZcwX(8
+zOQ=p^6ow!7lxryiiA)S-LP}v|pd=$@VjyK=ASMQs%$S%kF~QVKVJ4;Il9J36DUtz2
+z?$_SaT3Tn@d;50#+y8&)d+YT7``>%7?|s)=?{_&+P*6}%Q1B09S_}8Kd*i^*aSS>*
+znzF3l7s8aP!du{bH6t@CKZv+WCGz)yMRq-|b`lpKdmZo?m=64K-c<n(y|e_FKX?zM
+zqn2xv0O6};KV~5c9178_aqL<Xw+T=cynOz$uD<~1fM>u06DoN7r69%?hY!}S`+<3u
+zIFH$>ef{CZz-tSnev<(GsVXwkZD3Uj(?rN?S1tCpFkT#cwZ)PL8c`=e#IFO-EwCz}
+z-}Jf9BFzG3!$dYy{`Bk|dv_=BrV{&|36cO8(M!NVU<L5N2KpQVpElA$TT41-g!CN=
+z+5TkT)tYO79d_*%=_TNV4XU2M7y^4WZUD>enKluAPjN2Q#JL76vp9Qm3OHu-uV?R2
+zL*};F;Ce2aPv4!qvis29_pGZWPln2<&-dgOAgI?}#8%*i4f4@GW$*(PA|mg`+XWN-
+zEyDheu6GB6${)fY0z8ZUDPP<S29yAiI}gkaLL@>N_Swuc{|HzcS}#^=Pyx}f5_2X@
+zxiYwj-ZA5AO1=`NVK=2bpe;+){GOb_1qf;l?{zIgPTn*85_nS6??*#*;;a<KBnfC;
+z6cXT@DrM~~uo-x2bG*bX1y-6c&HGv$w*$w`OA`Ob4zmmT3J}yTY72?D1+2G4NQ6aB
+z_w@a)-Mehhx?g%BhX99&svTYd+kjKnViG1(Z?f&MuJvpdq^z7>psf0S{V;IBvVYHl
+z=w3GRRrlwD`$A;3V7b}VYQGO6xsX}`k?~Dh7kK<G#QmM5_D&V>-b$af{0;Civ_k(C
+zsRB0G(mv@tIuLw}jTXPxfkvhG>CU$Sqx|%-#iMpRopPk~qhgmn&VjfIY^*|?06z!&
+z!MeKSj{<f7P?&@!Wg@FHZ_-RKB4|&g1JwV8Hiu88><gpzU_n7aK|#Ur_yy+O42$P@
+R$SVK<002ovPDHLkV1oAFisb+R
+
+literal 0
+HcmV?d00001
+
+diff --git a/app/src/main/res/drawable-xhdpi/ic_message.png b/app/src/main/res/drawable-xhdpi/ic_message.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..f5b44f779dcfd0c2939c9cf71cc6ae7727f571a0
+GIT binary patch
+literal 1431
+zcmV;I1!($-P)<h;3K|Lk000e1NJLTq003YB003YJ1^@s6;+S_h000GENkl<ZcwX(B
+zKd2N}7{!l9g#<K4tB^XqrVxUpkRXbUU=jNeNUODlrb(+!KrpGJR%wJNB0>^~DH7Wx
+zeFBPq5(P!$AI{?*{G80r%-xxNJ9qZ{;PH6#c4zPX&Ue2*_s#;w7-Nhv#u#IaF~%5U
+zj4{R-V~kk{8|Jv{Jnva0UaZn&iznBc`TA`DHUeu(=e~c+$Q};>{MU7&n>xObhUN#n
+z4dA!*+q{khI1Jzi0B-<z)@G!x0tgDR6TsHC8?P{%bLO5a0C}2LgG12kJP)C{GxG?*
+zRiN1K9Po;0m(I*1z`T@Lo-N$L)>D9mPo_lHOMu4!ZUJ~FRR+o*V_Fre^k|cZ0Nw<!
+zebMFiq6MIV`SS?CmjJ#=B`mKoX^mx7$RTKt`v5)y@Kx%0MlnVWf*yP~8I=Z<f%UuX
+z+KB?f#F4aG<s@};teYome!g~Jnj`yw!RRUg2cUt(fpfqb^hE$W(#Tjdt9n@0?-&KX
+z2u?L?9#ui~_tFJmn7NlGz*f9&pik2EUjclOL|AkfY(k&S=JG-qd!2`CPH~>`bxRXK
+zgSZXgeE`?fL^z<jiKvnL7r>`sxpIGLz2It-@%I4uBaJyWnbCoC{qN*Bmuehs=>jl$
+zy_NPr&V&_Ew;JNL)4}S4#?2W}XoXZd03CtGt}{LzNQV6$z<cSQa<Vv&r3=91%%v=H
+zC-?3ml2-)@Oz)@g^70%fp@7%MxB@5ut0a2YmNfC4<^30cy+MSb%Rd>PLjO2tm{iyr
+zwE!f>*qj8%Fz|U2f%h09FYrDxJ_V-GvqBE9Hx&vRPZ0u;7}HO-EcuwU&xRz~Coe<+
+zDXijrUC3d)*L7AzT+Jj_X~hYk)gU8&5*oQ#Nl!*#m|#^^H9}WpIG*603(aF)eIErm
+z)ld`^DS*&H#cp7&4`>Pl66X$p1L+2_dTB$(r+_zF>ihUvbP%oFx*Sxr0MV0qqQ-q8
+zia_sc^U7llUKxpbgThh3rV>-e|E1$<D_($VUZ7!{O2Jr%&x*?;<_d<9ru)WxLr2gN
+zYg<=72?3NBG#PrTDwA1T81htxE`~4?&t7FXCQfZB%<9DT8N6rLl_e%4fRN#0ZB7F<
+zZDFwAP^_jw>T-)p$?ATTj30ZBoZK=w0b)p^7%V@v4cwL&Sk{W8nbnoL?zWIqWs(Ar
+z=!ISCb&2yG(7Nvwh3wm3OjZEph1jvS?NG*i5ziayb}|0}@L6)_J{|Vp0u0gW4}}hM
+z7#4m4@F9T9sS{OBi0H{PdU)L<Ary%B`V+u@0AGjBoc9|AV-i5na5OG!_=73LC`45s
+z_2cWRTNTP7G(H8SkgW6hx5CkA7^470Ud{0x2iB4-PupnhrUzf+``8OmKnmIRzR}Zk
+zCamzF?P$gGp-`m~w=h^{R!dd&3e_@o$ZhRO=YUx#mh-9XkAbyAeI4fWf7;5RP}SGe
+z<&IG?)(})hd4XYw;fPN!a23$#{9%YWp9G=^yv7wVdU6|)WfH3$#`kXl97_8*R{;E+
+z23J(PFG&ER8lOh~J^cuMYp3-~5o4k>0R)XqgDZrphbWFx1t98vi>8z$JXtKjlCc0w
+zX6PKC#HcSjObt2gVBPhQ0<aR{my}1d)3^XMx6WV0Zes`m<PCiO=4#Hj#0zFu8hh^$
+zK7;^*_u^N3R*BxBXh;D_QC(;cat`tv8Crlo&vC9Ky<?c^$2=<_9)S0bffGU%605<^
+z<O)E8^D#cJoc|-6WZ5*=gL!iva%X+Wig7cYUr)6eoff$(fVk3WX7uOK#u#IaF~%5U
+lj4{R-V~jDz7-P&z@DeC533}T^bnXBE002ovPDHLkV1jfQn=k+X
+
+literal 0
+HcmV?d00001
+
+diff --git a/app/src/main/res/drawable-xxhdpi/ic_message.png b/app/src/main/res/drawable-xxhdpi/ic_message.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..e31f77675eda6ef2a99022164d34058a3596d3fb
+GIT binary patch
+literal 2165
+zcmb7_Sv=H>0)YQB41+8gGuC5VM+aHQQW6>>V;RRf##R{14C-Vn4r&e(gA9=+vK+?J
+z*s_f!F^m+^*g~?*L3T+|gVXulxBGA(?tS>a$M5w^vA44n7L*YL06^FZW9|q50QKKM
+z`2Ya;c!k3N0H~3bxv6v1)$Jm;!AK{$0i;s^MF;-so|(1z0LFo)q$`QMts>EW+A3RI
+z$Da|Jf>Bk<F1=}*C?-wO$ysMo-9~R17r)qlzR>p0Ex0KBAm(8I>G=7=!w*MWEl<88
+z-_7%D4@eQxQ2(oJSXYGWX)BGxTi*i@Dz$0%akzw+GYH}>Bi)!gkWVq&q;s`Kz`e^(
+zn7u9`@6Io~IHunAci7tMi7y~p@nZi6r3y|h@xBE#M6xTjQ@v9W%Gb{*e71aM(u`?E
+z_gNs;b`i+N3bKlfz)P@<X6Tce83q>`Fo8$Y1ce5jeL(qV-TBzHKIaZy4cG8PJ1Ete
+z@~=Rf_aK<FDExgt{|`H{O;|)Nl812#uH4QgrZ+3*&L~!Q)I+}TkS_y;5c*G#d$s%F
+zb)Y$T&s9KEdYGt@v=5S__UkgZv-S}4X@t*<fV+SsC`xqg^=`BIko)#(WT;(Kx(Ap6
+z?ukrgZ^yo+Ow0FVkbKwU4a79A24x)cF0Msb$u0KQ_Fo~IhVOOd4NwW%sVFblKvSMY
+z`5vls<MPu?9<Cl)mRy(HM^NW9jS8|ZcC`|Ku1rK47k5D@NileAp+H$5fvHn@>Bxdd
+zS#BJQ>I>vOVu+3K8U_!c*k-S!iwz#dO<Cifr$B1_WkBl*3;c^ai#uFRJkMb9I7&)%
+z`yG>4ORAlI9hj4u`&%#7hVU6@ZE$B(0Ew$5Gmg@I8HU)|?Ip8Hx9eOtk%^ggyeI2I
+zz#R<6=ps*4r^5VF{20C~pZ@uQF=y#p{qG<zQF?8Sykz_?qqu4`#IpB;c)#vo&^E6`
+z$K2F9U?Rv_@4WGRbTfB_wvr`9$~k(_xB)3|j@Z|0h_UsPi{laVDzH6CK(}!RsTLBK
+z-b3yo@ZfLKJ+EMhs9lr*u}OP|9&IGXDVvibKeeyh3kUdVpq0k^t7E=hea{C4v%~B4
+zJCOb)cWv?2HC}VyV<yv0Z@hg9qnUp9vy@T?#RBFvtbEVyQQaN{@W3jGg{Ax{LH)%e
+zAy$g4HKs7su?$tM^P_PeCUikL2M(=D-Rfz#BTigFMUh1jlYdH5sjBnFAHvGY{?e=N
+z#+_AbzlfzzL^FdkWz!$E^!vvNM+n@{ix@@NEASN@mWL!Hm|$z_(ff}fEoeWi^m}7j
+zx?NqA@0(41;3(-{gJVb_2-^c<mlQflNwPv#p4~ilYeP2!BK)7MeY$=wMNL0x9#QiF
+z)uQL@Z{6G&P=mdSB!#k?z$0Zp<+C&s^G<m}7jwaT=4wMlP-|YUH4O2VFB$I9&LgPm
+zYL1!=6iVEKlkzuS3gB!Mag^{ZAm#oF)ZHt~!>5h>donB{yy_&o-(tbe*1p!p3D+-t
+zvmVi^w0z_HQ77b&kG>%P9@8u;W5v{KGYbK&?aRsEV{wyJ4G+)mEr~Zy=Mo~<d<iy+
+z%JZS8oEw;mVI;a?@VLvC@K>yyvTY-~ueSmVlXMsi(@Jv*q7<j)Na<#daVj<5W)q*e
+zsmGR;K$rrqnOPP?-Fg?qKafZ^X5ha=%7*PJ5a%AhQq5LfE}c4`dvql7?OM%?Zj*vU
+zo8Cqfr!4qJp)HgF&$A_*Y%$Mz;S*sRsp#AT7auuAQ?G~TnjR8KoM`;%0Dp$kJUe=#
+z{;|=os;%f8B4n3m@l`z6hJLJ5H<s`$YEGqmETEn)663R#qB>7%A@qQQ(1pYuQAeak
+zTb!82YkpFAXGw{Cwb5#&?p#tZNMDi0{g|{>r8F6szZeEsR&**g-&H=}O*y&9_nuwT
+zG5`)rqqD7m`T8_hzg}x|Oe0H{=g3{WLfsbK;xb*zv<f`_EI}rKjO2H|EtenkhB|a6
+z-VIF4eyoa;Ew_*Q?T0kFjo(xMXXERBBs>mu8mpvB8wchPU`}C*vqOg2YiVVcy~ONA
+z-~sO^{6>5AY*)ncso|g`vnBm7$C(ZT$eMfuRw(l*WVz5b1-vxcsCA`O9uyIi8FjUz
+zyTX44Vm<+{B<697p%I4;>#ghVN{;hqdSm8QocR{z-g{=&xeq8Plrq*TvfYde)E(X!
+zuY^5B(mX<LSToD@-6IdHbG3f~u^7q1wk8cJQ)ZpWaE@YW_7hxMypf9jt##&vqcns7
+z6JtLdSsRn8mn-Jv%rP)~BCK!?GK@SDw|AIpIPaE%5=^eL#-29Hbv$|3Cz(Olnyidm
+z%8M(eq@Aag6lw;`2({{^xuDHZr&7~nMgDcjzYfC1W|Spsb-%oWcshPNsrXH`hQ=9!
+zB-OLvTyjyad?r)fI^DUuQqn{GK5gUN0@9_cNxXe>(qGvGbZ`|I1-xXJC!80S{&K~G
+zqfCVRRUE&_sh9kq%9geGd_1oELaC}Uphy_=3lY7XrJOIR>%2xsU&f==oSZ!6;38#M
+zID%Tu1nao`$4=B0oLGt*=-FU;oB>T<I=)>t(E^$*s_$L;;F^o~Y{``1`PXl9q6IN=
+z<zD2S=z)!Z$G?Bk$cULj1{toZDim!xmc-<r@!l~RSC{;+b&DZGvEM@3*EKKv+N_;w
+zDjG`+BcRnl4%*xiN8J#;kH=?gf`TCB9zN3vOXHSbpPvq3+#F#nUb928Zx`gT*gClC
+omVkinZ&PRfk53OsHEI3;+jn<O4)^NB0ssJ5S=gD^nR&<m16;iGLjV8(
+
+literal 0
+HcmV?d00001
+
+diff --git a/app/src/main/res/drawable-xxxhdpi/ic_message.png b/app/src/main/res/drawable-xxxhdpi/ic_message.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6a11b260dee6d4cb7bffa5d185468e0a44bdf8a
+GIT binary patch
+literal 2382
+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
+EZ^-^qsQ>@~
+
+literal 0
+HcmV?d00001
+
 diff --git a/app/src/main/res/layout/main_screen.xml b/app/src/main/res/layout/main_screen.xml
-index bd5f53c..abb2765 100644
+index bd5f53c..5cb27f6 100644
 --- a/app/src/main/res/layout/main_screen.xml
 +++ b/app/src/main/res/layout/main_screen.xml
 @@ -14,6 +14,16 @@
@@ -642,12 +978,28 @@ index bd5f53c..abb2765 100644
          <com.github.aarcangeli.serioussamandroid.views.ButtonView
              android:id="@+id/buttonPrev"
              android:layout_width="60dp"
+@@ -69,6 +69,15 @@
+             app:layout_constraintEnd_toStartOf="@id/input_crunch"
+             app:layout_constraintTop_toTopOf="@id/input_crunch" />
+ 
++        <com.github.aarcangeli.serioussamandroid.views.ButtonView
++            android:id="@+id/input_computer"
++            android:layout_width="55dp"
++            android:layout_height="55dp"
++            android:layout_marginEnd="8dp"
++            app:btnBitmap="@drawable/ic_message"
++            app:layout_constraintEnd_toStartOf="@id/input_use"
++            app:layout_constraintTop_toTopOf="@id/input_use" />
++
+         <com.github.aarcangeli.serioussamandroid.views.ButtonView
+             android:id="@+id/input_fire"
+             android:layout_width="70dp"
 diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
 new file mode 100644
-index 0000000..043e5a5
+index 0000000..e7c85e8
 --- /dev/null
 +++ b/app/src/main/res/values-es/strings.xml
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,17 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="editor_title">Editar controles táctiles</string>
@@ -660,12 +1012,16 @@ index 0000000..043e5a5
 +    <string name="editor_reset_all">Restaurar todo</string>
 +    <string name="editor_cancel">Cancelar</string>
 +    <string name="editor_save">Guardar</string>
++    <string name="fire_camera_title">El botón de disparo mueve la cámara</string>
++    <string name="fire_camera_summary">Al arrastrar sobre el botón de disparo también se mueve la cámara.</string>
++    <string name="editor_hide">Ocultar</string>
++    <string name="editor_show">Mostrar</string>
 +</resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index c1d5616..1f0f4b2 100644
+index c1d5616..9932a42 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -32,4 +32,15 @@
+@@ -32,4 +32,19 @@
          <item>On</item>
          <item>Off (use if UI is so large)</item>
      </string-array>
@@ -680,12 +1036,16 @@ index c1d5616..1f0f4b2 100644
 +    <string name="editor_reset_all">Reset all</string>
 +    <string name="editor_cancel">Cancel</string>
 +    <string name="editor_save">Save</string>
++    <string name="fire_camera_title">Fire button moves the view</string>
++    <string name="fire_camera_summary">Dragging on the fire button also moves the camera.</string>
++    <string name="editor_hide">Hide</string>
++    <string name="editor_show">Show</string>
  </resources>
 diff --git a/app/src/main/res/xml/preferences.xml b/app/src/main/res/xml/preferences.xml
-index b81a9f3..d001c1f 100644
+index b81a9f3..e012d1c 100644
 --- a/app/src/main/res/xml/preferences.xml
 +++ b/app/src/main/res/xml/preferences.xml
-@@ -17,6 +17,10 @@
+@@ -17,6 +17,15 @@
              android:title="Dinamic UI Scale" />
      </PreferenceCategory>
      <PreferenceCategory android:title="Inputs">
@@ -693,6 +1053,11 @@ index b81a9f3..d001c1f 100644
 +            android:key="edit_controls"
 +            android:summary="@string/editor_summary"
 +            android:title="@string/editor_title" />
++        <CheckBoxPreference
++            android:defaultValue="false"
++            android:key="fire_moves_camera"
++            android:summary="@string/fire_camera_summary"
++            android:title="@string/fire_camera_title" />
          <ListPreference
              android:defaultValue="Auto"
              android:entries="@array/ShowTouchControllerEntries"
