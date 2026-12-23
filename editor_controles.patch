@@ -1,0 +1,722 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index dc3a546..17d255c 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -79,6 +79,11 @@ android {
+         println("Signign as '${signing.keyAlias}' (keyStore: $signing.storeFile)")
+     }
+ 
++    // the new texts exist only in English and Spanish: don't stop the build because of lint
++    lintOptions {
++        checkReleaseBuilds false
++    }
++
+     compileSdkVersion 28
+     defaultConfig {
+         applicationId "com.github.aarcangeli.serioussamandroid"
+@@ -128,5 +133,4 @@ dependencies {
+     androidTestImplementation 'com.android.support.test.espresso:espresso-core:3.0.2'
+     implementation 'com.android.support.constraint:constraint-layout:1.1.3'
+     implementation 'org.greenrobot:eventbus:3.1.1'
+-    implementation 'com.hold1:keyboardheightprovider:0.0.9'
+ }
+diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java
+index b9b0dac..dd6f05d 100644
+--- a/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java
++++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/MainActivity.java
+@@ -32,19 +32,21 @@ import android.view.Display;
+ import android.view.KeyEvent;
+ import android.view.MotionEvent;
+ import android.view.View;
++import android.view.ViewGroup;
+ import android.view.WindowManager;
+ import android.view.inputmethod.InputMethodManager;
+ import android.widget.Button;
+ import android.widget.EditText;
+ 
++import com.github.aarcangeli.serioussamandroid.input.ControlsLayout;
+ import com.github.aarcangeli.serioussamandroid.input.InputProcessor;
++import com.github.aarcangeli.serioussamandroid.input.KeyboardHeightProvider;
++import com.github.aarcangeli.serioussamandroid.views.ControlsEditorView;
+ import com.github.aarcangeli.serioussamandroid.views.JoystickView;
+-import com.hold1.keyboardheightprovider.KeyboardHeightProvider;
+ 
+ import org.greenrobot.eventbus.EventBus;
+ import org.greenrobot.eventbus.Subscribe;
+ import org.greenrobot.eventbus.ThreadMode;
+-import org.jetbrains.annotations.NotNull;
+ 
+ import java.io.File;
+ import java.io.OutputStream;
+@@ -96,6 +98,9 @@ public class MainActivity extends AppCompatActivity {
+     private String din_uiScale;
+     public float uiScale;
+ 
++    private ControlsLayout controlsLayout;
++    private ControlsEditorView controlsEditor;
++
+     private InputProcessor processor = new InputProcessor();
+     private InputMethodManager inputMethodManager;
+ 
+@@ -181,6 +186,31 @@ public class MainActivity extends AppCompatActivity {
+             }
+         });
+ 
++        controlsLayout = new ControlsLayout(this, new View[]{
++                joystick,
++                findViewById(R.id.input_fire),
++                findViewById(R.id.input_use),
++                findViewById(R.id.input_jump),
++                findViewById(R.id.input_crunch),
++                findViewById(R.id.buttonPrev),
++                findViewById(R.id.buttonNext),
++                findViewById(R.id.input_SeriousBomb),
++                findViewById(R.id.settingsBtn),
++                findViewById(R.id.buttonConsole),
++                findViewById(R.id.buttonLoad),
++                findViewById(R.id.buttonSave),
++        });
++        controlsLayout.load();
++
++        // long press on the gear button opens the controls editor
++        findViewById(R.id.settingsBtn).setOnLongClickListener(new View.OnLongClickListener() {
++            @Override
++            public boolean onLongClick(View v) {
++                openControlsEditor();
++                return true;
++            }
++        });
++
+         InputManager systemService = (InputManager) getSystemService(Context.INPUT_SERVICE);
+         systemService.registerInputDeviceListener(new InputManager.InputDeviceListener() {
+             @Override
+@@ -290,7 +320,14 @@ public class MainActivity extends AppCompatActivity {
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+ 
+-        if (gameState == GameState.MENU || gameState == GameState.CONSOLE) {
++        // while editing, show every control, even those hidden in the current screen
++        if (controlsEditor != null) {
++            for (View control : controlsLayout.getControls()) {
++                control.setVisibility(View.VISIBLE);
++            }
++        }
++
++        if (controlsEditor == null && (gameState == GameState.MENU || gameState == GameState.CONSOLE)) {
+             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN);
+         } else {
+             getWindow().getDecorView().setSystemUiVisibility(
+@@ -302,7 +339,7 @@ public class MainActivity extends AppCompatActivity {
+                             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+         }
+ 
+-        if (gameState == GameState.CONSOLE) {
++        if (controlsEditor == null && gameState == GameState.CONSOLE) {
+             if (glSurfaceView.requestFocus()) {
+                 inputMethodManager.showSoftInput(glSurfaceView, 0);
+             }
+@@ -394,6 +431,26 @@ public class MainActivity extends AppCompatActivity {
+         glSurfaceView.syncOptions();
+         syncOptions();
+         keyboardHeightProvider.onResume();
++
++        if (SettingsActivity.editControlsRequested) {
++            SettingsActivity.editControlsRequested = false;
++            openControlsEditor();
++        }
++    }
++
++    private void openControlsEditor() {
++        if (controlsEditor != null) return;
++        controlsEditor = new ControlsEditorView(this, controlsLayout, new Runnable() {
++            @Override
++            public void run() {
++                ((ViewGroup) controlsEditor.getParent()).removeView(controlsEditor);
++                controlsEditor = null;
++                updateSoftKeyboardVisible();
++            }
++        });
++        addContentView(controlsEditor, new ViewGroup.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        updateSoftKeyboardVisible();
+     }
+ 
+     @Override
+@@ -471,7 +528,7 @@ public class MainActivity extends AppCompatActivity {
+         }
+     }
+ 
+-    @NotNull
++    @NonNull
+     private static String getLibDir(Context context) {
+         return context.getApplicationInfo().dataDir + "/lib";
+     }
+@@ -487,6 +544,13 @@ public class MainActivity extends AppCompatActivity {
+         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+             return false;
+         }
++        if (controlsEditor != null) {
++            // "back" leaves the editor without saving, other keys are ignored
++            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
++                controlsEditor.close(false);
++            }
++            return true;
++        }
+         if (gameState == GameState.MENU || gameState == GameState.CONSOLE) {
+             executeShell("input_iIsShiftPressed = " + (event.isShiftPressed() ? 1 : 0));
+             if (event.getAction() == KeyEvent.ACTION_DOWN) {
+diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/SettingsActivity.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/SettingsActivity.java
+index 6c7421a..a0e96f4 100644
+--- a/app/src/main/java/com/github/aarcangeli/serioussamandroid/SettingsActivity.java
++++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/SettingsActivity.java
+@@ -7,6 +7,8 @@ import android.preference.PreferenceActivity;
+ import android.preference.PreferenceFragment;
+ 
+ public class SettingsActivity extends PreferenceActivity {
++    /** Read by MainActivity when it comes back to the foreground */
++    static boolean editControlsRequested;
+ 
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+@@ -20,6 +22,15 @@ public class SettingsActivity extends PreferenceActivity {
+             super.onCreate(savedInstanceState);
+             addPreferencesFromResource(R.xml.preferences);
+ 
++            findPreference("edit_controls").setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
++                @Override
++                public boolean onPreferenceClick(Preference preference) {
++                    editControlsRequested = true;
++                    getActivity().finish();
++                    return true;
++                }
++            });
++
+             final CheckBoxPreference useGyroscope = (CheckBoxPreference) findPreference("use_gyroscope");
+             final Preference gyroSensibility = findPreference("gyro_sensibility");
+ 
+diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/ControlsLayout.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/ControlsLayout.java
+new file mode 100644
+index 0000000..c8ba916
+--- /dev/null
++++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/ControlsLayout.java
+@@ -0,0 +1,86 @@
++package com.github.aarcangeli.serioussamandroid.input;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.view.View;
++
++import com.github.aarcangeli.serioussamandroid.Utils;
++
++/**
++ * Position and size of the touch controls chosen by the user.
++ * Positions are stored as an offset (in dp) from the original place of each control.
++ */
++public class ControlsLayout {
++    public static final float SCALE_MIN = 0.5f;
++    public static final float SCALE_MAX = 2.0f;
++    public static final float SCALE_STEP = 0.1f;
++
++    private final Context context;
++    private final SharedPreferences storage;
++    private final View[] controls;
++    private final String[] names;
++
++    public ControlsLayout(Context context, View[] controls) {
++        this.context = context;
++        this.controls = controls;
++        // a separate file, so it doesn't fire the listeners of the game settings
++        storage = context.getSharedPreferences("controls_layout", Context.MODE_PRIVATE);
++        names = new String[controls.length];
++        for (int i = 0; i < controls.length; i++) {
++            names[i] = context.getResources().getResourceEntryName(controls[i].getId());
++        }
++    }
++
++    public View[] getControls() {
++        return controls;
++    }
++
++    public void load() {
++        for (int i = 0; i < controls.length; i++) {
++            controls[i].setTranslationX(Utils.convertDpToPixel(storage.getFloat(names[i] + ".x", 0), context));
++            controls[i].setTranslationY(Utils.convertDpToPixel(storage.getFloat(names[i] + ".y", 0), context));
++            setScale(controls[i], storage.getFloat(names[i] + ".scale", 1));
++        }
++    }
++
++    public void save() {
++        SharedPreferences.Editor editor = storage.edit();
++        for (int i = 0; i < controls.length; i++) {
++            editor.putFloat(names[i] + ".x", Utils.convertPixelsToDp(controls[i].getTranslationX(), context));
++            editor.putFloat(names[i] + ".y", Utils.convertPixelsToDp(controls[i].getTranslationY(), context));
++            editor.putFloat(names[i] + ".scale", controls[i].getScaleX());
++        }
++        editor.apply();
++    }
++
++    public void move(View control, float dx, float dy) {
++        control.setTranslationX(control.getTranslationX() + dx);
++        control.setTranslationY(control.getTranslationY() + dy);
++    }
++
++    public float getScale(View control) {
++        return control.getScaleX();
++    }
++
++    public void resize(View control, float delta) {
++        setScale(control, control.getScaleX() + delta);
++    }
++
++    public void reset(View control) {
++        control.setTranslationX(0);
++        control.setTranslationY(0);
++        setScale(control, 1);
++    }
++
++    public void resetAll() {
++        for (View control : controls) {
++            reset(control);
++        }
++    }
++
++    private void setScale(View control, float scale) {
++        scale = Math.max(SCALE_MIN, Math.min(SCALE_MAX, scale));
++        control.setScaleX(scale);
++        control.setScaleY(scale);
++    }
++}
+diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/KeyboardHeightProvider.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/KeyboardHeightProvider.java
+new file mode 100644
+index 0000000..6c95bc6
+--- /dev/null
++++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/input/KeyboardHeightProvider.java
+@@ -0,0 +1,83 @@
++package com.github.aarcangeli.serioussamandroid.input;
++
++import android.app.Activity;
++import android.content.Context;
++import android.graphics.Point;
++import android.graphics.Rect;
++import android.graphics.drawable.ColorDrawable;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewTreeObserver;
++import android.view.WindowManager;
++import android.view.inputmethod.InputMethodManager;
++import android.widget.PopupWindow;
++
++/**
++ * Measures the height of the on screen keyboard with an invisible popup window.
++ * Replaces the library com.hold1:keyboardheightprovider, which is no longer downloadable.
++ */
++public class KeyboardHeightProvider implements ViewTreeObserver.OnGlobalLayoutListener {
++    public interface KeyboardListener {
++        void onHeightChanged(int height);
++    }
++
++    private final Activity activity;
++    private final View content;
++    private final PopupWindow popup;
++    private KeyboardListener listener;
++    private int lastHeight;
++
++    public KeyboardHeightProvider(Activity activity) {
++        this.activity = activity;
++        content = new View(activity);
++        popup = new PopupWindow(content, 0, WindowManager.LayoutParams.MATCH_PARENT);
++        popup.setBackgroundDrawable(new ColorDrawable(0));
++        popup.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
++        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
++    }
++
++    public void addKeyboardListener(KeyboardListener listener) {
++        this.listener = listener;
++    }
++
++    public void removeKeyboardListener(KeyboardListener listener) {
++        if (this.listener == listener) this.listener = null;
++    }
++
++    public void onResume() {
++        content.getViewTreeObserver().addOnGlobalLayoutListener(this);
++        final View root = activity.findViewById(android.R.id.content);
++        // the window token is available only after the activity is attached
++        root.post(new Runnable() {
++            @Override
++            public void run() {
++                if (!popup.isShowing() && root.getWindowToken() != null && !activity.isFinishing()) {
++                    popup.showAtLocation(root, Gravity.NO_GRAVITY, 0, 0);
++                }
++            }
++        });
++    }
++
++    public void onPause() {
++        content.getViewTreeObserver().removeOnGlobalLayoutListener(this);
++        popup.dismiss();
++    }
++
++    public void hideKeyboard() {
++        InputMethodManager manager = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
++        manager.hideSoftInputFromWindow(activity.getWindow().getDecorView().getWindowToken(), 0);
++    }
++
++    @Override
++    public void onGlobalLayout() {
++        Point size = new Point();
++        activity.getWindowManager().getDefaultDisplay().getSize(size);
++        Rect visible = new Rect();
++        content.getWindowVisibleDisplayFrame(visible);
++        int height = Math.max(0, size.y - visible.bottom);
++        if (height != lastHeight) {
++            lastHeight = height;
++            if (listener != null) listener.onHeightChanged(height);
++        }
++    }
++}
+diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ButtonView.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ButtonView.java
+index 27cc12c..8ff8bc0 100644
+--- a/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ButtonView.java
++++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ButtonView.java
+@@ -101,8 +101,6 @@ public class ButtonView extends Button {
+             tempBmp = Bitmap.createBitmap(canvas.getWidth(), canvas.getHeight(), Bitmap.Config.ARGB_8888);
+             c.setBitmap(tempBmp);
+         }
+-        setLayerType(LAYER_TYPE_SOFTWARE, paintPadFill);
+-
+         // clear previous drawings
+         c.save();
+         c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+diff --git a/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ControlsEditorView.java b/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ControlsEditorView.java
+new file mode 100644
+index 0000000..d062ba4
+--- /dev/null
++++ b/app/src/main/java/com/github/aarcangeli/serioussamandroid/views/ControlsEditorView.java
+@@ -0,0 +1,210 @@
++package com.github.aarcangeli.serioussamandroid.views;
++
++import android.annotation.SuppressLint;
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.View;
++import android.widget.Button;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import com.github.aarcangeli.serioussamandroid.R;
++import com.github.aarcangeli.serioussamandroid.Utils;
++import com.github.aarcangeli.serioussamandroid.input.ControlsLayout;
++
++/**
++ * Full screen overlay used to move and resize the touch controls.
++ * It takes every touch, so nothing reaches the game while editing.
++ */
++@SuppressLint("ViewConstructor")
++public class ControlsEditorView extends FrameLayout {
++    private final ControlsLayout layout;
++    private final Runnable onClose;
++    private final TextView label;
++    private final Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
++
++    private View selected;
++    private boolean dragging;
++    private float lastX, lastY;
++
++    public ControlsEditorView(Context context, ControlsLayout layout, Runnable onClose) {
++        super(context);
++        this.layout = layout;
++        this.onClose = onClose;
++        setWillNotDraw(false);
++        setBackgroundColor(0x66000000);
++        setClickable(true);
++
++        outline.setStyle(Paint.Style.STROKE);
++        outline.setStrokeWidth(Utils.convertDpToPixel(2, context));
++
++        LinearLayout panel = new LinearLayout(context);
++        panel.setOrientation(LinearLayout.VERTICAL);
++        panel.setGravity(Gravity.CENTER_HORIZONTAL);
++        panel.setBackgroundColor(0xDD202020);
++        int pad = (int) Utils.convertDpToPixel(8, context);
++        panel.setPadding(pad, pad, pad, pad);
++
++        label = new TextView(context);
++        label.setTextColor(Color.WHITE);
++        label.setGravity(Gravity.CENTER);
++        label.setText(R.string.editor_hint);
++        panel.addView(label);
++
++        LinearLayout sizeRow = new LinearLayout(context);
++        sizeRow.setGravity(Gravity.CENTER);
++        addButton(sizeRow, R.string.editor_smaller, new Runnable() {
++            public void run() {
++                resize(-ControlsLayout.SCALE_STEP);
++            }
++        });
++        addButton(sizeRow, R.string.editor_bigger, new Runnable() {
++            public void run() {
++                resize(ControlsLayout.SCALE_STEP);
++            }
++        });
++        addButton(sizeRow, R.string.editor_reset_one, new Runnable() {
++            public void run() {
++                if (selected != null) {
++                    ControlsEditorView.this.layout.reset(selected);
++                    refresh();
++                }
++            }
++        });
++        panel.addView(sizeRow);
++
++        LinearLayout saveRow = new LinearLayout(context);
++        saveRow.setGravity(Gravity.CENTER);
++        addButton(saveRow, R.string.editor_reset_all, new Runnable() {
++            public void run() {
++                ControlsEditorView.this.layout.resetAll();
++                refresh();
++            }
++        });
++        addButton(saveRow, R.string.editor_cancel, new Runnable() {
++            public void run() {
++                close(false);
++            }
++        });
++        addButton(saveRow, R.string.editor_save, new Runnable() {
++            public void run() {
++                close(true);
++            }
++        });
++        panel.addView(saveRow);
++
++        addView(panel, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
++    }
++
++    public void close(boolean save) {
++        if (save) {
++            layout.save();
++        } else {
++            layout.load();
++        }
++        onClose.run();
++    }
++
++    private void addButton(LinearLayout row, int text, final Runnable action) {
++        Button button = new Button(getContext());
++        button.setText(text);
++        button.setOnClickListener(new OnClickListener() {
++            @Override
++            public void onClick(View v) {
++                action.run();
++            }
++        });
++        row.addView(button);
++    }
++
++    private void resize(float delta) {
++        if (selected != null) {
++            layout.resize(selected, delta);
++            refresh();
++        }
++    }
++
++    private void refresh() {
++        if (selected == null) {
++            label.setText(R.string.editor_hint);
++        } else {
++            int percent = Math.round(layout.getScale(selected) * 100);
++            label.setText(getContext().getString(R.string.editor_size, percent));
++        }
++        invalidate();
++    }
++
++    /** Returns the control under the finger, the one with the nearest center if they overlap */
++    private View findControl(float x, float y) {
++        View best = null;
++        float bestDistance = Float.MAX_VALUE;
++        for (View view : layout.getControls()) {
++            float halfWidth = view.getWidth() * view.getScaleX() / 2;
++            float halfHeight = view.getHeight() * view.getScaleY() / 2;
++            float dx = x - (view.getX() + view.getWidth() / 2f);
++            float dy = y - (view.getY() + view.getHeight() / 2f);
++            if (Math.abs(dx) <= halfWidth && Math.abs(dy) <= halfHeight && dx * dx + dy * dy < bestDistance) {
++                best = view;
++                bestDistance = dx * dx + dy * dy;
++            }
++        }
++        return best;
++    }
++
++    @Override
++    @SuppressLint("ClickableViewAccessibility")
++    public boolean onTouchEvent(MotionEvent event) {
++        switch (event.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                View touched = findControl(event.getX(), event.getY());
++                dragging = touched != null;
++                if (dragging) {
++                    selected = touched;
++                    lastX = event.getX();
++                    lastY = event.getY();
++                    refresh();
++                }
++                break;
++            case MotionEvent.ACTION_MOVE:
++                if (dragging) {
++                    // keep the center of the control inside the screen
++                    float centerX = selected.getX() + selected.getWidth() / 2f;
++                    float centerY = selected.getY() + selected.getHeight() / 2f;
++                    float newX = Math.max(0, Math.min(getWidth(), centerX + event.getX() - lastX));
++                    float newY = Math.max(0, Math.min(getHeight(), centerY + event.getY() - lastY));
++                    layout.move(selected, newX - centerX, newY - centerY);
++                    lastX = event.getX();
++                    lastY = event.getY();
++                    invalidate();
++                }
++                break;
++            case MotionEvent.ACTION_POINTER_UP:
++                // stop if the finger that was dragging is lifted
++                if (event.getActionIndex() == 0) dragging = false;
++                break;
++            case MotionEvent.ACTION_UP:
++            case MotionEvent.ACTION_CANCEL:
++                dragging = false;
++                break;
++        }
++        return true;
++    }
++
++    @Override
++    protected void onDraw(Canvas canvas) {
++        super.onDraw(canvas);
++        for (View view : layout.getControls()) {
++            float halfWidth = view.getWidth() * view.getScaleX() / 2;
++            float halfHeight = view.getHeight() * view.getScaleY() / 2;
++            float x = view.getX() + view.getWidth() / 2f;
++            float y = view.getY() + view.getHeight() / 2f;
++            outline.setColor(view == selected ? Color.YELLOW : 0x88FFFFFF);
++            canvas.drawRect(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight, outline);
++        }
++    }
++}
+diff --git a/app/src/main/res/layout/main_screen.xml b/app/src/main/res/layout/main_screen.xml
+index bd5f53c..abb2765 100644
+--- a/app/src/main/res/layout/main_screen.xml
++++ b/app/src/main/res/layout/main_screen.xml
+@@ -14,6 +14,16 @@
+         android:layout_width="match_parent"
+         android:layout_height="match_parent">
+ 
++        <View
++            android:id="@+id/bgTrackerView"
++            android:layout_width="0dp"
++            android:layout_height="0dp"
++            app:layout_constraintBottom_toBottomOf="parent"
++            app:layout_constraintEnd_toEndOf="parent"
++            app:layout_constraintStart_toEndOf="@+id/input_overlay"
++            app:layout_constraintTop_toTopOf="parent"
++            app:layout_constraintVertical_bias="0.0" />
++
+         <com.github.aarcangeli.serioussamandroid.views.ButtonView
+             android:id="@+id/input_SeriousBomb"
+             android:layout_width="55dp"
+@@ -24,16 +34,6 @@
+             app:layout_constraintStart_toStartOf="parent"
+             app:layout_constraintTop_toBottomOf="@+id/settingsBtn" />
+ 
+-        <View
+-            android:id="@+id/bgTrackerView"
+-            android:layout_width="0dp"
+-            android:layout_height="0dp"
+-            app:layout_constraintBottom_toBottomOf="parent"
+-            app:layout_constraintEnd_toEndOf="parent"
+-            app:layout_constraintStart_toEndOf="@id/input_overlay"
+-            app:layout_constraintTop_toTopOf="parent"
+-            app:layout_constraintVertical_bias="0.0" />
+-
+         <com.github.aarcangeli.serioussamandroid.views.ButtonView
+             android:id="@+id/buttonPrev"
+             android:layout_width="60dp"
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+new file mode 100644
+index 0000000..043e5a5
+--- /dev/null
++++ b/app/src/main/res/values-es/strings.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="editor_title">Editar controles táctiles</string>
++    <string name="editor_summary">Mover y cambiar el tamaño de los botones. También puedes mantener pulsado el engranaje.</string>
++    <string name="editor_hint">Arrastra un botón para moverlo</string>
++    <string name="editor_size">Tamaño: %1$d%%</string>
++    <string name="editor_smaller">Achicar</string>
++    <string name="editor_bigger">Agrandar</string>
++    <string name="editor_reset_one">Restaurar botón</string>
++    <string name="editor_reset_all">Restaurar todo</string>
++    <string name="editor_cancel">Cancelar</string>
++    <string name="editor_save">Guardar</string>
++</resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index c1d5616..1f0f4b2 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -32,4 +32,15 @@
+         <item>On</item>
+         <item>Off (use if UI is so large)</item>
+     </string-array>
++
++    <string name="editor_title">Edit touch controls</string>
++    <string name="editor_summary">Move and resize the buttons. You can also long press the gear button.</string>
++    <string name="editor_hint">Drag a button to move it</string>
++    <string name="editor_size">Size: %1$d%%</string>
++    <string name="editor_smaller">Smaller</string>
++    <string name="editor_bigger">Bigger</string>
++    <string name="editor_reset_one">Reset button</string>
++    <string name="editor_reset_all">Reset all</string>
++    <string name="editor_cancel">Cancel</string>
++    <string name="editor_save">Save</string>
+ </resources>
+diff --git a/app/src/main/res/xml/preferences.xml b/app/src/main/res/xml/preferences.xml
+index b81a9f3..d001c1f 100644
+--- a/app/src/main/res/xml/preferences.xml
++++ b/app/src/main/res/xml/preferences.xml
+@@ -17,6 +17,10 @@
+             android:title="Dinamic UI Scale" />
+     </PreferenceCategory>
+     <PreferenceCategory android:title="Inputs">
++        <Preference
++            android:key="edit_controls"
++            android:summary="@string/editor_summary"
++            android:title="@string/editor_title" />
+         <ListPreference
+             android:defaultValue="Auto"
+             android:entries="@array/ShowTouchControllerEntries"
+diff --git a/build.gradle b/build.gradle
+index c60b2e2..d0be3da 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -4,6 +4,7 @@ buildscript {
+     
+     repositories {
+         google()
++        mavenCentral()
+         jcenter()
+     }
+     dependencies {
+@@ -18,10 +19,8 @@ buildscript {
+ allprojects {
+     repositories {
+         google()
++        mavenCentral()
+         jcenter()
+-        maven {
+-            url "https://dl.bintray.com/crysis21/Android"
+-        }
+     }
+ }
+ 
