@@ -7,6 +7,8 @@ jobs:
   compilar:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      SSA_VERSION: 1.04.0-controles1
     steps:
       - name: Descargar el codigo
         uses: actions/checkout@v6
@@ -39,17 +41,22 @@ jobs:
             echo "cmake.dir=$ANDROID_HOME/cmake/3.10.2.4988404"
           } > local.properties
 
-      # Firma temporal: cambia en cada compilacion. Luego pondremos una fija.
-      - name: Crear firma temporal
+      - name: Preparar la firma fija
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          keytool -genkeypair -keystore "$RUNNER_TEMP/temporal.jks" -alias temporal \
-            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Temporal" \
-            -storepass temporal123 -keypass temporal123
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Faltan los secretos KEYSTORE_BASE64 o KEYSTORE_PASSWORD"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.jks"
+          keytool -list -keystore "$RUNNER_TEMP/firma.jks" -storepass "$KEYSTORE_PASSWORD" -alias serioussam
           {
-            echo "STORE_FILE=$RUNNER_TEMP/temporal.jks"
-            echo "STORE_PASSWORD=temporal123"
-            echo "KEY_ALIAS=temporal"
-            echo "KEY_PASSWORD=temporal123"
+            echo "STORE_FILE=$RUNNER_TEMP/firma.jks"
+            echo "STORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "KEY_ALIAS=serioussam"
+            echo "KEY_PASSWORD=$KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
       - name: Compilar
